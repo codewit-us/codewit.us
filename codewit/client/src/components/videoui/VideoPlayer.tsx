@@ -3,7 +3,7 @@ const VideoPlayer = ({ youtube_id, title }: { youtube_id: string; title: string 
     <iframe
       className="w-full h-full"
       title={title}
-      sandbox="allow-same-origin allow-forms allow-popups allow-scripts allow-presentation"
+      sandbox="allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts allow-presentation"
       src={`https://youtube.com/embed/${youtube_id}?autoplay=0`}
     ></iframe>
   </div>
