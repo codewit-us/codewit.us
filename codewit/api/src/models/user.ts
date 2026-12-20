@@ -1,5 +1,6 @@
 import {
   DataTypes,
+  CreationOptional,
   InferAttributes,
   InferCreationAttributes,
   Model,
@@ -12,6 +13,7 @@ class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
   declare email: string;
   declare googleId: string;
   declare isAdmin: boolean;
+  declare isTeacher: CreationOptional<boolean>;
 
   static initialize(sequelize: Sequelize) {
     this.init(
@@ -38,6 +40,11 @@ class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
         isAdmin: {
           type: DataTypes.BOOLEAN,
           allowNull: false,
+        },
+        isTeacher: {
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: false,
         },
       },
       {

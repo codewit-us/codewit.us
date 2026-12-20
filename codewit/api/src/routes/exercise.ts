@@ -14,7 +14,7 @@ import {
   updateExerciseSchema,
 } from '@codewit/validations';
 import { fromZodError } from 'zod-validation-error';
-import { checkAdmin } from '../middleware/auth';
+import { checkAdmin, checkTeacherOrAdmin } from '../middleware/auth';
 import multer from 'multer';
 import { asyncHandle } from '../middleware/catch';
 import { importExercisesCsv } from '../controllers/exerciseImport';
@@ -168,6 +168,23 @@ const test_schema = z.object({
   language: z.string(),
   reference_test: z.string(),
 });
+
+exerciseRouter.post('/:uid/test', checkTeacherOrAdmin, asyncHandle(async (req, res) => {
+  const uid = z.coerce.number().int().positive().safeParse(req.params.uid);
+  const body = z.object({ code: z.string() }).strict().safeParse(req.body);
+  if (!uid.success || !body.success) {
+    return res.status(400).json({ error: 'Validation' });
+  }
+  const exercise = await getExerciseById(uid.data);
+  if (!exercise) return res.status(404).json({ message: 'Exercise not found' });
+  const result = await executeCodeEvaluation({
+    language: exercise.language,
+    code: body.data.code,
+    testCode: exercise.referenceTest,
+    runTests: true,
+  });
+  return res.status(200).json(result);
+}));
 
 exerciseRouter.post("/test", checkAdmin, asyncHandle(async (req, res) => {
   const valid = test_schema.safeParse(req.body);

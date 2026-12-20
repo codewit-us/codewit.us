@@ -8,17 +8,22 @@ export function useAuth() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    axios.get('/api/oauth2/google/userInfo')
-      .then(response => {
-        setUser(response.data.user);
-        localStorage.setItem('userId', response.data.user.googleId);
-      })
-      .catch(error => {
-        setUser(null);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+    const refresh = () => {
+      axios.get('/api/oauth2/google/userInfo')
+        .then(response => {
+          setUser(response.data.user);
+          localStorage.setItem('userId', response.data.user.googleId);
+        })
+        .catch(() => setUser(null))
+        .finally(() => setLoading(false));
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('auth:changed', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('auth:changed', refresh);
+    };
   }, []);
 
   const handleLogout = () => {

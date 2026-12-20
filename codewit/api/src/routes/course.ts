@@ -4,12 +4,14 @@ import {
   createCourse,
   deleteCourse,
   getAllCourses,
+  getManageableCourses,
   getStudentCourses,
   getStudentCoursesByUid,
   getStudentCourse,
   getTeacherCourses,
   getCourse,
   updateCourse,
+  CourseAccessError,
 } from '../controllers/course';
 import { fromZodError } from 'zod-validation-error';
 import { 
@@ -18,7 +20,7 @@ import {
   updateEnrollmentFlagsSchema,
   bulkRegistrationSchema 
 } from '@codewit/validations';
-import { checkAdmin, checkAuth,checkInstructorOrAdmin } from '../middleware/auth';
+import { checkAdmin, checkAuth, checkTeacherOrAdmin, checkInstructorOrAdmin } from '../middleware/auth';
 import {
   Course,
   User,
@@ -34,10 +36,12 @@ import {
 import { asyncHandle } from "../middleware/catch";
 import {  } from "../models";
 import { formatCourseResponse } from '../utils/responseFormatter';
+import { canManageCourse, lockInstructorChanges } from '../utils/instructorChanges';
 
 interface UserStatus {
   is_instructor: boolean,
   is_student: boolean,
+  enrolling: boolean,
 }
 
 interface OpenEnrollmentCourseRow {
@@ -180,7 +184,7 @@ courseRouter.get("/landing", asyncHandle(async (req, res) => {
   res.status(200).json(rtn);
 }));
 
-courseRouter.get('/:courseId/progress', checkAuth, async (req, res) => {
+courseRouter.get('/:courseId/progress', checkAuth, checkInstructorOrAdmin, async (req, res) => {
   try {
     const { courseId } = req.params;
 
@@ -231,6 +235,9 @@ courseRouter.get('/:courseId/progress', checkAuth, async (req, res) => {
 courseRouter.get('/student/by-uid/:uid', async (req, res) => {
    try {
      const uid = Number(req.params.uid);
+     if (!req.user.isAdmin && uid !== req.user.uid) {
+       return res.status(403).json({ error: 'Forbidden' });
+     }
      const courses = await getStudentCoursesByUid(uid);
     res.json(courses);
   } catch (err) {
@@ -241,6 +248,9 @@ courseRouter.get('/student/by-uid/:uid', async (req, res) => {
 
 courseRouter.get('/teacher/:id', async (req, res) => {
   try {
+    if (!req.user.isAdmin && (!req.user.isTeacher || req.params.id !== req.user.googleId)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const courses = await getTeacherCourses(req.params.id);
     res.json(courses);
   } catch (err) {
@@ -249,9 +259,9 @@ courseRouter.get('/teacher/:id', async (req, res) => {
   }
 });
 
-courseRouter.get('/', async (req, res) => {
+courseRouter.get('/', checkTeacherOrAdmin, async (req, res) => {
   try {
-    const courses = await getAllCourses();
+    const courses = req.user.isAdmin ? await getAllCourses() : await getManageableCourses(req.user.uid);
     res.json(courses);
   } catch (err) {
     console.error(err);
@@ -264,7 +274,8 @@ courseRouter.get('/:uid/role', asyncHandle(async (req, res) => {
     `
     select
       "CourseInstructors"."userUid" is not null as is_instructor,
-      "CourseRoster"."userUid"      is not null as is_student
+      "CourseRoster"."userUid"      is not null as is_student,
+      courses.enrolling
     from courses
       left join "CourseInstructors"
         on courses.id = "CourseInstructors"."courseId"
@@ -279,6 +290,9 @@ courseRouter.get('/:uid/role', asyncHandle(async (req, res) => {
 
   if (!row) return res.status(404).json({ role: null });
 
+  if (!req.user.isAdmin && !row.is_instructor && !row.is_student && !row.enrolling) {
+    return res.status(404).json({ role: null });
+  }
   if (row.is_instructor) return res.json({ role: 'instructor' });
   if (row.is_student)    return res.json({ role: 'student' });
   return res.json({ role: null });
@@ -324,7 +338,7 @@ courseRouter.get('/:uid', asyncHandle(async (req, res) => {
   }
 
   let found = check[0];
-  let student_and_instructor = found.is_instructor && found.is_student;
+  const student_and_instructor = (found.is_instructor || req.user.isAdmin) && found.is_student;
   let student_view = "student_view" in req.query && req.query["student_view"] === "1";
 
   if (student_and_instructor && student_view) {
@@ -338,7 +352,7 @@ courseRouter.get('/:uid', asyncHandle(async (req, res) => {
       type: "StudentView",
       ...course,
     });
-  } else if (found.is_instructor) {
+  } else if (req.user.isAdmin || (req.user.isTeacher && found.is_instructor)) {
     const course = await Course.findOne({
       where: { id: req.params.uid },
       include: [
@@ -348,7 +362,7 @@ courseRouter.get('/:uid', asyncHandle(async (req, res) => {
           include: [Language, Resource],
           through: { attributes: ['ordering'] },
         },
-        { association: Course.associations.instructors, where: { uid: req.user.uid } },
+        { association: Course.associations.instructors },
         { association: Course.associations.roster },
       ],
       order: [
@@ -423,7 +437,9 @@ courseRouter.post('/:uid/registrations/bulk', checkAuth, checkInstructorOrAdmin,
 
     const { action, uids } = parsed.data;
 
-    await sequelize.transaction(async (t) => {
+    const allowed = await sequelize.transaction(async (t) => {
+      await lockInstructorChanges(t);
+      if (!await canManageCourse(req.user.uid, req.params.uid, t)) return false;
       await CourseRegistration.destroy({
         where       : { courseId: req.params.uid, userUid: uids },
         transaction : t,
@@ -441,13 +457,15 @@ courseRouter.post('/:uid/registrations/bulk', checkAuth, checkInstructorOrAdmin,
           { bind: [ req.params.uid, uids ], type: QueryTypes.INSERT, transaction: t }
         );
       }
+      return true;
     });
 
+    if (!allowed) return res.status(403).json({ error: 'Forbidden' });
     return res.status(200).json({ action, uids });
   })
 );
 
-courseRouter.post('/', checkAdmin, async (req, res) => {
+courseRouter.post('/', checkTeacherOrAdmin, async (req, res) => {
   try {
     const validatedBody = createCourseSchema.safeParse(req.body);
     if (validatedBody.success === false) {
@@ -463,17 +481,19 @@ courseRouter.post('/', checkAdmin, async (req, res) => {
       validatedBody.data.language,
       validatedBody.data.modules,
       validatedBody.data.instructors,
-      validatedBody.data.roster
+      validatedBody.data.roster,
+      req.user.uid
     );
 
     res.json(course);
   } catch (err) {
+    if (err instanceof CourseAccessError) return res.status(err.status).json({ message: err.message });
     console.error(err);
     res.status(500).json({ message: 'Server error' });
   }
 });
 
-courseRouter.patch('/:uid', checkAdmin, async (req, res) => {
+courseRouter.patch('/:uid', checkInstructorOrAdmin, async (req, res) => {
   try {
     const validatedBody = updateCourseSchema.safeParse(req.body);
     if (validatedBody.success === false) {
@@ -490,17 +510,15 @@ courseRouter.patch('/:uid', checkAdmin, async (req, res) => {
       validatedBody.data.language,
       validatedBody.data.modules,
       validatedBody.data.instructors,
-      validatedBody.data.roster
+      validatedBody.data.roster,
+      req.user.uid
     );
 
     if (!course) return res.status(404).json({ message: 'Course not found' });
 
-    if (validatedBody.data.enrolling === false) {
-      await CourseRegistration.destroy({ where: { courseId: req.params.uid } });
-    }
-
     res.json(course);
   } catch (err) {
+    if (err instanceof CourseAccessError) return res.status(err.status).json({ message: err.message });
     console.error(err);
     res.status(500).json({ message: 'Server error' });
   }
@@ -517,7 +535,9 @@ courseRouter.patch('/:uid/enrollment', checkAuth, checkInstructorOrAdmin, asyncH
 
   const { enrolling, auto_enroll } = result.data;
 
-  await sequelize.transaction(async t => {
+  const allowed = await sequelize.transaction(async t => {
+    await lockInstructorChanges(t);
+    if (!await canManageCourse(req.user.uid, req.params.uid, t)) return false;
     await Course.update(
       { enrolling, auto_enroll: enrolling ? auto_enroll : false },
       { where: { id: req.params.uid }, transaction: t }
@@ -526,8 +546,10 @@ courseRouter.patch('/:uid/enrollment', checkAuth, checkInstructorOrAdmin, asyncH
     if (!enrolling) {
       await CourseRegistration.destroy({ where: { courseId: req.params.uid }, transaction: t });
     }
+    return true;
   });
 
+  if (!allowed) return res.status(403).json({ error: 'Forbidden' });
   res.status(200).json({ enrolling, auto_enroll: enrolling ? auto_enroll : false });
 
 }));

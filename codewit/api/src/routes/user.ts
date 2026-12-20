@@ -8,9 +8,19 @@ import {
 } from '../controllers/user';
 import { createUserSchema, updateUserSchema } from '@codewit/validations';
 import { fromZodError } from 'zod-validation-error';
-import { checkAdmin } from '../middleware/auth';
+import { checkAdmin, checkTeacherOrAdmin } from '../middleware/auth';
+import { z } from 'zod';
+import { asyncHandle } from '../middleware/catch';
 
 const userRouter = Router();
+
+userRouter.get('/instructor-lookup', checkTeacherOrAdmin, asyncHandle(async (req, res) => {
+  const parsed = z.string().email().safeParse(req.query.email);
+  if (!parsed.success) return res.status(400).json({ message: 'A valid email is required' });
+  const user = await getUserByEmail(parsed.data);
+  if (!user) return res.status(404).json({ message: 'User not found' });
+  return res.json({ uid: user.uid, username: user.username, email: user.email });
+}));
 
 userRouter.get('/', checkAdmin, async (req, res) => {
   try {
@@ -51,7 +61,8 @@ userRouter.post('/', checkAdmin, async (req, res) => {
       validatedBody.data.username,
       validatedBody.data.email,
       validatedBody.data.googleId,
-      validatedBody.data.isAdmin
+      validatedBody.data.isAdmin,
+      validatedBody.data.isTeacher
     );
 
     res.json(user);
@@ -73,7 +84,8 @@ userRouter.patch('/:uid', checkAdmin, async (req, res) => {
       Number(req.params.uid),
       validatedBody.data.username,
       validatedBody.data.email,
-      validatedBody.data.isAdmin
+      validatedBody.data.isAdmin,
+      validatedBody.data.isTeacher
     );
     if (user) {
       res.json(user);

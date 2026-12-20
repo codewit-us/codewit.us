@@ -15,7 +15,7 @@ interface ReusableTableProps<T> {
   className?: string,
   itemsPerPage?: number,
   onEdit?: (item: T) => void,
-  onDelete: (item: T) => void,
+  onDelete?: (item: T) => void,
 }
 
 const getNestedValue = (obj: any, path: string): any => {
@@ -82,9 +82,9 @@ export const ReusableTable = <T extends { id?: string | number; uid?: string | n
               {col.header}
             </Table.HeadCell>
           ))}
-          <Table.HeadCell className="text-gray-300 font-semibold">
+          {(onEdit || onDelete) && <Table.HeadCell className="text-gray-300 font-semibold">
               Actions
-          </Table.HeadCell>
+          </Table.HeadCell>}
         </Table.Head>
         <Table.Body className="divide-y divide-gray-700">
           {currentData.map((item, rowIdx) => (
@@ -112,7 +112,7 @@ export const ReusableTable = <T extends { id?: string | number; uid?: string | n
                 );
               })}
 
-              <Table.Cell className="text-right space-x-2">
+              {(onEdit || onDelete) && <Table.Cell className="text-right space-x-2">
                 {onEdit != null ?
                   <button
                     onClick={() => onEdit(item)}
@@ -123,13 +123,13 @@ export const ReusableTable = <T extends { id?: string | number; uid?: string | n
                   :
                   null
                 }
-                <button
+                {onDelete && <button
                   onClick={() => onDelete(item)}
                   className="text-sm font-medium text-red-500 hover:text-red-400 hover:underline transition-all rounded-md"
                 >
                   Delete
-                </button>
-              </Table.Cell>
+                </button>}
+              </Table.Cell>}
             </Table.Row>
           ))}
         </Table.Body>

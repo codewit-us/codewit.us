@@ -2,19 +2,23 @@
 import React, { useState, useEffect } from 'react';
 import { MagnifyingGlassIcon, ShieldCheckIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
 import { User } from '@codewit/interfaces';
-import { useFetchUsers, useSearchUser, useSetAdmin } from '../hooks/useUsers';
+import { useFetchUsers, useSearchUser, useSetAdmin, useSetTeacher } from '../hooks/useUsers';
 
 interface ModalProps {
   user: User;
   onClose: () => void;
   onSave: () => void;
+  role: 'admin' | 'teacher';
 }
 
-const Modal: React.FC<ModalProps> = ({ user, onClose, onSave }) => (
+const Modal: React.FC<ModalProps> = ({ user, onClose, onSave, role }) => (
   <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4">
     <div className="bg-gray-800 p-6 rounded-lg space-y-4 w-full max-w-md">
-      <h2 className="text-white text-lg font-semibold">Change Admin Status</h2>
-      <p className="text-white">Are you sure you want to {user.isAdmin ? 'remove' : 'assign'} admin rights to {user.email}?</p>
+      <h2 className="text-white text-lg font-semibold">Change {role === 'admin' ? 'Admin' : 'Teacher'} Status</h2>
+      <p className="text-white">
+        Are you sure you want to {(role === 'admin' ? user.isAdmin : user.isTeacher) ? 'remove' : 'assign'} {role} rights {role === 'admin' ? 'to' : 'for'} {user.email}?
+        {role === 'teacher' && user.isTeacher && ' This also removes all instructor assignments.'}
+      </p>
       <div className="flex justify-end space-x-2">
         <button onClick={onClose} className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded">Cancel</button>
         <button onClick={onSave} className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">Confirm</button>
@@ -29,10 +33,12 @@ const UserManagement: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showModal, setShowModal] = useState<boolean>(false);
   const [page, setPage] = useState(0);
+  const [role, setRole] = useState<'admin' | 'teacher'>('admin');
 
 
   const searchUser = useSearchUser();
   const setAdmin = useSetAdmin();
+  const setTeacher = useSetTeacher();
   const { data: allUsers, loading } = useFetchUsers();
   const pageSize = 10;
   const goToPage = (n: number) => {
@@ -73,23 +79,27 @@ const UserManagement: React.FC = () => {
     }
   };
 
-  const toggleAdminStatus = (user: User) => {
+  const toggleRole = (user: User, selectedRole: 'admin' | 'teacher') => {
     setCurrentUser(user);
+    setRole(selectedRole);
     setShowModal(true);
   };
 
   const saveAdminStatus = async () => {
     try {
       if (currentUser) {
-        const updatedUser = await setAdmin(currentUser.uid, !currentUser.isAdmin);
+        const updatedUser = role === 'admin'
+          ? await setAdmin(currentUser.uid, !currentUser.isAdmin)
+          : await setTeacher(currentUser.uid, !currentUser.isTeacher);
         setFilteredUsers(prevUsers =>
           prevUsers.map(user => user.uid === updatedUser.uid ? updatedUser : user)
         );
+        window.dispatchEvent(new Event('auth:changed'));
         setShowModal(false);
       }
     } catch (error) {
-      console.error('Error updating user admin status:', error);
-      alert('An error occurred while updating user admin status.');
+      console.error('Error updating user role:', error);
+      alert('An error occurred while updating the user role.');
     }
   };
 
@@ -161,15 +171,21 @@ const UserManagement: React.FC = () => {
                     {user.email}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-300">
-                    {user.isAdmin ? 'Admin' : 'User'}
+                    {[user.isAdmin && 'Admin', user.isTeacher && 'Teacher'].filter(Boolean).join(', ') || 'User'}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                     <button
                       className={`inline-flex items-center w-40 px-3 py-1 border-transparent rounded-md shadow-sm text-sm leading-4 font-medium text-white ${user.isAdmin ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'}`}
-                      onClick={() => toggleAdminStatus(user)}
+                      onClick={() => toggleRole(user, 'admin')}
                     >
                       {user.isAdmin ? <ShieldExclamationIcon className="h-5 w-5 mr-2" /> : <ShieldCheckIcon className="h-5 w-5 mr-2" />}
                       {user.isAdmin ? 'Remove Admin' : 'Make Admin'}
+                    </button>
+                    <button
+                      className={`inline-flex items-center w-40 px-3 py-1 ml-2 rounded-md text-sm text-white ${user.isTeacher ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'}`}
+                      onClick={() => toggleRole(user, 'teacher')}
+                    >
+                      {user.isTeacher ? 'Remove Teacher' : 'Make Teacher'}
                     </button>
                   </td>
                 </tr>
@@ -200,7 +216,7 @@ const UserManagement: React.FC = () => {
         </div>
       </div>
       {showModal && currentUser && (
-        <Modal user={currentUser} onClose={() => setShowModal(false)} onSave={saveAdminStatus} />
+        <Modal user={currentUser} role={role} onClose={() => setShowModal(false)} onSave={saveAdminStatus} />
       )}
     </div>
   );

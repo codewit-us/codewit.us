@@ -5,12 +5,14 @@ const createUserSchema = z.object({
   username: z.string(),
   googleId: z.string(),
   isAdmin: z.boolean().optional(),
+  isTeacher: z.boolean().optional(),
 });
 
 const updateUserSchema = z.object({
   email: z.string().email().optional(),
   username: z.string().optional(),
   isAdmin: z.boolean().optional(),
+  isTeacher: z.boolean().optional(),
 });
 
 export type ZCreateUserSchema = z.infer<typeof createUserSchema>;

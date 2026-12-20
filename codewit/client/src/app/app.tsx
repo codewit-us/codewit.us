@@ -93,6 +93,7 @@ export function App() {
       <NavBar
         name={user ? user.username : ''}
         admin={user ? user.isAdmin : false}
+        teacher={user ? user.isTeacher : false}
         handleLogout={handleLogout}
         courseTitle={isLandingPage ? '' : courseTitle}
         loginHref={loginHref}
@@ -128,7 +129,7 @@ export function App() {
           <Route
             path="/create"
             element={
-              user && user.isAdmin ? (
+              user && (user.isAdmin || user.isTeacher) ? (
                 <Create />
               ) : (
                 <Navigate
@@ -142,11 +143,11 @@ export function App() {
               )
             }
           >
-            <Route index element={<Navigate to="/create/demo"/>}/>
-            <Route path="demo" element={<DemoForms />} />
+            <Route index element={<Navigate to={user?.isAdmin ? "/create/demo" : "/create/course"} replace/>}/>
+            <Route path="demo" element={user?.isAdmin ? <DemoForms /> : <Navigate to="/create/course" replace />} />
             <Route path="exercise/*" element={<ExerciseView/>} />
-            <Route path="module" element={<ModuleForm />} />
-            <Route path="resource" element={<ResourceForm />} />
+            <Route path="module" element={user?.isAdmin ? <ModuleForm /> : <Navigate to="/create/course" replace />} />
+            <Route path="resource" element={user?.isAdmin ? <ResourceForm /> : <Navigate to="/create/course" replace />} />
             <Route path="course" element={<CourseForm />} />
           </Route>
           <Route
