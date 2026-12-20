@@ -73,6 +73,7 @@ authRouter.get('/google/userInfo', (req, res) => {
         email: req.user.email,
         googleId: req.user.googleId,
         isAdmin: req.user.isAdmin,
+        isTeacher: req.user.isTeacher,
       },
     });
   }

@@ -4,12 +4,17 @@ import axios from 'axios';
 import { User } from '@codewit/interfaces';
 
 // General hook to handle fetching data with axios
-const useAxiosFetch = (initialUrl: string, initialData: User[] = []) => {
+const useAxiosFetch = (initialUrl: string | null, initialData: User[] = []) => {
   const [data, setData] = useState<User[]>(initialData);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    if (!initialUrl) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     const fetchData = async () => {
      try {
         const { data } = await axios.get(initialUrl);
@@ -27,7 +32,7 @@ const useAxiosFetch = (initialUrl: string, initialData: User[] = []) => {
 };
 
 // Hook to fetch all users
-export const useFetchUsers = () => useAxiosFetch('/api/users');
+export const useFetchUsers = (enabled = true) => useAxiosFetch(enabled ? '/api/users' : null);
 
 // General hook to handle CRUD operations
 const useAxiosCRUD = (method: 'get' | 'post' | 'patch' | 'delete') => {
@@ -52,6 +57,11 @@ const useAxiosCRUD = (method: 'get' | 'post' | 'patch' | 'delete') => {
 export const useSetAdmin = () => {
   const { operation } = useAxiosCRUD('patch');
   return (uid: number, isAdmin: boolean) => operation(`/api/users/${uid}`, { isAdmin });
+};
+
+export const useSetTeacher = () => {
+  const { operation } = useAxiosCRUD('patch');
+  return (uid: number, isTeacher: boolean) => operation(`/api/users/${uid}`, { isTeacher });
 };
 
 // Hook to search for a user by email

@@ -29,6 +29,8 @@ import { H2, H3, H4 } from "../../../components/typography";
 import { isFormValid } from "../../../utils/formValidationUtils";
 import { cn, SelectStyles } from "../../../utils/styles";
 import { use_single_exercise_query, single_exercise_query_key } from "../../../hooks/useExercise";
+import { useAuth } from "../../../hooks/useAuth";
+import { DefaultMarkdown } from "../../../components/markdown";
 
 type UITag = { label: string; value: string };
 type Difficulty = 'easy' | 'hard' | 'worked example';
@@ -37,6 +39,9 @@ export function ExerciseIdView() {
     const params = useParams();
     const navigate = useNavigate();
     const client = useQueryClient();
+    const { user, loading } = useAuth();
+
+    if (loading) return <LoadingPage/>;
 
     if (params.exercise_id == null) {
         return <ErrorView title="No UID Provided">
@@ -48,6 +53,7 @@ export function ExerciseIdView() {
     }
 
     if (params.exercise_id === "new") {
+        if (!user?.isAdmin) return <ErrorView title="Forbidden"><p>Only admins can create exercises.</p></ErrorView>;
         return <ExerciseEdit
             exercise={null}
             on_created={record => {
@@ -61,7 +67,7 @@ export function ExerciseIdView() {
         let parsed = parseInt(params.exercise_id, 10);
 
         if (!isNaN(parsed) && parsed > 0) {
-            return <ValidExerciseIdView exercise_id={parsed}/>;
+            return <ValidExerciseIdView exercise_id={parsed} canEdit={Boolean(user?.isAdmin)}/>;
         } else {
             return <ErrorView title="Invalid Exercise UID">
                 <p>The provided exercise uid is not valid. Make sure that the uid is a valid whole number greater than 0</p>
@@ -74,10 +80,11 @@ export function ExerciseIdView() {
 }
 
 interface ValidExerciseIdViewProps {
-    exercise_id: number
+    exercise_id: number,
+    canEdit: boolean,
 }
 
-export function ValidExerciseIdView({exercise_id}: ValidExerciseIdViewProps) {
+export function ValidExerciseIdView({exercise_id, canEdit}: ValidExerciseIdViewProps) {
     const navigate = useNavigate();
     const client = useQueryClient();
 
@@ -103,6 +110,21 @@ export function ValidExerciseIdView({exercise_id}: ValidExerciseIdViewProps) {
                 <Button type="button">Back to exercises</Button>
             </Link>
         </ErrorView>;
+    }
+
+    if (!canEdit) {
+        return <div className="mx-auto flex flex-col p-6 max-w-6xl gap-4">
+            <H2 className="text-4xl font-bold">{data.title || `Exercise ${data.uid}`}</H2>
+            <p>{data.topic} · {data.language}{data.difficulty ? ` · ${data.difficulty}` : ''}</p>
+            <p>Tags: {data.tags.join(', ') || 'None'}</p>
+            <DefaultMarkdown text={data.prompt}/>
+            <H3 className="text-2xl font-bold">Reference Test</H3>
+            <pre className="overflow-auto whitespace-pre-wrap">{data.referenceTest}</pre>
+            <H3 className="text-2xl font-bold">Starter Code</H3>
+            <pre className="overflow-auto whitespace-pre-wrap">{data.starterCode}</pre>
+            <ExerciseTest language={data.language} skeleton={data.starterCode ?? ""}
+                reference_test={data.referenceTest} exercise_id={data.uid} />
+        </div>;
     }
 
     return <ExerciseEdit
@@ -240,7 +262,7 @@ function ExerciseEdit({
         } as FormMeta,
         onSubmit: async ({value, meta, formApi}) => {
             if (meta.action === "send") {
-                let body = {
+                const body = {
                     prompt: value.prompt,
                     topic: value.topic,
                     title: value.title.length === 0 ? undefined : value.title,
@@ -509,37 +531,37 @@ interface ExerciseTestProps {
     language: string,
     skeleton: string,
     reference_test: string,
+    exercise_id?: number,
 }
 
 function ExerciseTest({
     language,
     skeleton,
     reference_test,
+    exercise_id,
 }: ExerciseTestProps) {
     const [test_input, set_test_input] = useState(skeleton);
 
     const { mutate, data, isPending, error } = useMutation({
         mutationFn: async (code: string) => {
-            let body = {
+            const body = {
                 code,
                 language,
                 reference_test,
             };
 
-            let result = await axios.post("/api/exercises/test", body, { withCredentials: true });
+            const result = exercise_id == null
+                ? await axios.post("/api/exercises/test", body, { withCredentials: true })
+                : await axios.post(`/api/exercises/${exercise_id}/test`, { code }, { withCredentials: true });
 
             return result.data;
-        },
-        onSuccess: (data, vars, ctx) => {
-        },
-        onError: (err, vars, ctx) => {
         },
     });
 
     return <div className="space-y-2">
         <div>
             <H3 className="text-3xl font-bold">Test Exercise</H3>
-            <p className="text-white">Run a small test with the current exercise inputs to validate it will run as expected</p>
+            <p className="text-white">{exercise_id == null ? "Run a small test with the current exercise inputs to validate it will run as expected" : "Test your code against the saved exercise."}</p>
         </div>
         <div className="flex flex-col gap-2">
             <Editor
@@ -600,7 +622,7 @@ function ExerciseTest({
                         }
                     </>
                     :
-                    <span>no data</span>
+                    <span>{error ? "Failed to run exercise test." : "no data"}</span>
                 }
             </div>
         </div>

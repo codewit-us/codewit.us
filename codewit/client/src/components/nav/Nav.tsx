@@ -9,6 +9,7 @@ import GoogleLogo from '../logo/GoogleLogo';
 const NavBar = ({
   name,
   admin,
+  teacher,
   handleLogout,
   courseTitle,
   courseId,
@@ -16,6 +17,7 @@ const NavBar = ({
 }: {
   name: string;
   admin: boolean;
+  teacher: boolean;
   handleLogout: () => void;
   courseTitle?: string;
   courseId?: string;
@@ -131,15 +133,15 @@ const NavBar = ({
             <Link to="/" className="block px-3 p-1 rounded-md text-base font-medium text-accent-500 hover:text-white hover:bg-accent-600">
               Home
             </Link>
+            {(admin || teacher) && (
+              <Link to="/create" className="block px-3 p-1 rounded-md text-base font-medium text-accent-500 hover:text-white hover:bg-accent-600">
+                Create
+              </Link>
+            )}
             {admin && (
-              <>
-                <Link to="/create" className="block px-3 p-1 rounded-md text-base font-medium text-accent-500 hover:text-white hover:bg-accent-600">
-                  Create
-                </Link>
                 <Link to="/usermanagement" className="block px-3 p-1 rounded-md text-base font-medium text-accent-500 hover:text-white hover:bg-accent-600">
                   Manage Users
                 </Link>
-              </>
             )}
             {name && (
               <div className="flex flex-col items-center space-y-2">

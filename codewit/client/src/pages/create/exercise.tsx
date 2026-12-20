@@ -12,6 +12,7 @@ import { ReusableTable, Column } from "../../components/form/ReusableTable";
 import { useExercisesQuery } from "../../hooks/useExercises";
 import ImportExercisesPanel from '../ImportExercisesPanel';
 import { ExerciseIdView } from "./exercise/exercise_id";
+import { useAuth } from "../../hooks/useAuth";
 
 export function ExerciseView() {
   return <Routes>
@@ -21,6 +22,7 @@ export function ExerciseView() {
 }
 
 function ExerciseTable() {
+  const { user } = useAuth();
   const { data, isLoading, isFetching, error, refetch } = useExercisesQuery();
 
   const deleteExercise = useMutation({
@@ -65,13 +67,13 @@ function ExerciseTable() {
   return <div className="mx-auto max-w-[88rem] h-full flex flex-col gap-y-2 p-6">
     <div className="w-full flex flex-row flex-nowrap items-center">
       <div className="flex-1"/>
-      <Link to="/create/exercise/new" className="self-end">
+      {user?.isAdmin && <Link to="/create/exercise/new" className="self-end">
         <Button type="button" className="">
           <PlusIcon className="w-6 h-6 mr-2"/> Create Exercise
         </Button>
-      </Link>
+      </Link>}
     </div>
-    <ImportExercisesPanel onImported={() => refetch()}/>
+    {user?.isAdmin && <ImportExercisesPanel onImported={() => refetch()}/>}
     {isLoading && isFetching ?
       <div className="text-gray-300 mt-4">Loading...</div>
       :
@@ -82,7 +84,7 @@ function ExerciseTable() {
           className="flex-1"
           columns={columns}
           data={data ?? []}
-          onDelete={record => deleteExercise.mutate({uid: record.uid})}
+          onDelete={user?.isAdmin ? record => deleteExercise.mutate({uid: record.uid}) : undefined}
         />
     }
   </div>;

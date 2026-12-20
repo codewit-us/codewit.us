@@ -139,6 +139,7 @@ interface User {
   googleId: string;
   email: string;
   isAdmin: boolean;
+  isTeacher: boolean;
 }
 
 export interface StudentDemo {

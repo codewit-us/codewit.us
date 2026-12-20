@@ -4,12 +4,13 @@ import {
   colors,
   animals,
 } from 'unique-names-generator';
-import { Transaction } from "sequelize";
+import { Op, QueryTypes, Transaction } from "sequelize";
 import { StudentCourse } from "@codewit/interfaces";
 
 import {
   Course,
   CourseModules,
+  CourseRegistration,
   Language,
   Module,
   ModuleResources,
@@ -17,11 +18,29 @@ import {
   Resource,
   UserDemoCompletion,
   UserModuleCompletion,
+  User,
   sequelize
 } from '../models';
 import { CourseResponse } from '../typings/response.types';
 import { formatCourseResponse } from '../utils/responseFormatter';
 import { generate_id, commit_id, rollback_id } from "../utils/id_generator";
+import { lockInstructorChanges } from '../utils/instructorChanges';
+
+export class CourseAccessError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function setCourseInstructors(course: Course, instructors: number[], transaction: Transaction) {
+  const uids = Array.from(new Set(instructors));
+  const users = await User.findAll({ where: { uid: uids }, attributes: ['uid'], transaction });
+  if (users.length !== uids.length) {
+    throw new CourseAccessError(400, 'One or more instructors were not found');
+  }
+  await User.update({ isTeacher: true }, { where: { uid: uids }, transaction });
+  await course.setInstructors(uids, { transaction });
+}
 
 async function createCourse(
   title: string,
@@ -30,7 +49,8 @@ async function createCourse(
   language?: string,
   modules?: number[],
   instructors?: number[],
-  roster?: number[]
+  roster?: number[],
+  actorUid?: number
 ): Promise<CourseResponse> {
   // will need to store the id of the generated name so that we can either
   // commit or rollback
@@ -38,6 +58,14 @@ async function createCourse(
 
   try {
     let result = await sequelize.transaction(async (transaction) => {
+      await lockInstructorChanges(transaction);
+      if (actorUid !== undefined) {
+        const actor = await User.findByPk(actorUid, { transaction });
+        if (!actor || (!actor.isAdmin && !actor.isTeacher)) {
+          throw new CourseAccessError(403, 'Forbidden');
+        }
+        if (!actor.isAdmin) instructors = Array.from(new Set([...(instructors ?? []), actorUid]));
+      }
       if (auto_enroll && !enrolling) {
         auto_enroll = false;
       }
@@ -83,7 +111,7 @@ async function createCourse(
       }
 
       if (instructors) {
-        await course.setInstructors(instructors, { transaction });
+        await setCourseInstructors(course, instructors, transaction);
       }
 
       if (roster) {
@@ -125,13 +153,29 @@ async function updateCourse(
   language?: string,
   modules?: number[],
   instructors?: number[],
-  roster?: number[]
+  roster?: number[],
+  actorUid?: number
 ): Promise<CourseResponse> {
   return sequelize.transaction(async (transaction) => {
+    await lockInstructorChanges(transaction);
     const course = await Course.findByPk(uid, { transaction });
 
     if (!course) {
       return null;
+    }
+
+    if (actorUid !== undefined) {
+      const actor = await User.findByPk(actorUid, { transaction });
+      if (!actor) throw new CourseAccessError(403, 'Forbidden');
+      if (!actor.isAdmin) {
+        const currentInstructors = await course.getInstructors({ attributes: ['uid'], transaction });
+        if (!actor.isTeacher || !currentInstructors.some(user => user.uid === actorUid)) {
+          throw new CourseAccessError(403, 'Forbidden');
+        }
+        if (instructors && instructors.length === 0) {
+          throw new CourseAccessError(409, 'A course must have at least one instructor');
+        }
+      }
     }
 
     if (title) {
@@ -143,6 +187,7 @@ async function updateCourse(
 
       if (!enrolling) {
         course.auto_enroll = false;
+        await CourseRegistration.destroy({ where: { courseId: uid }, transaction });
       }
     }
 
@@ -176,7 +221,7 @@ async function updateCourse(
     }
 
     if (instructors) {
-      await course.setInstructors(instructors, { transaction });
+      await setCourseInstructors(course, instructors, transaction);
     }
 
     if (roster) {
@@ -234,6 +279,27 @@ async function getAllCourses(): Promise<CourseResponse[]> {
         include: [Language, Resource],
         through: { attributes: ['ordering'] },
       },
+      { association: Course.associations.instructors },
+      { association: Course.associations.roster },
+    ],
+    order: [
+      [Course.associations.modules, CourseModules, 'ordering', 'ASC'],
+      [Course.associations.modules, Module.associations.resources, ModuleResources, 'ordering', 'ASC'],
+    ],
+  });
+  return formatCourseResponse(courses);
+}
+
+async function getManageableCourses(userUid: number): Promise<CourseResponse[]> {
+  const rows = await sequelize.query<{ courseId: string }>(
+    'SELECT "courseId" FROM "CourseInstructors" WHERE "userUid" = $1',
+    { bind: [userUid], type: QueryTypes.SELECT },
+  );
+  const courses = await Course.findAll({
+    where: { id: { [Op.in]: rows.map(row => row.courseId) } },
+    include: [
+      Language,
+      { association: Course.associations.modules, include: [Language, Resource], through: { attributes: ['ordering'] } },
       { association: Course.associations.instructors },
       { association: Course.associations.roster },
     ],
@@ -428,6 +494,7 @@ export {
   deleteCourse,
   getCourse,
   getAllCourses,
+  getManageableCourses,
   getStudentCourses,
   getStudentCoursesByUid,
   getTeacherCourses

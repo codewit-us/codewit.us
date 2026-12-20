@@ -1,6 +1,7 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import Select, { MultiValue, SingleValue } from "react-select";
 import { toast } from "react-toastify";
+import axios from "axios";
 import {
   DndContext,
   DragEndEvent,
@@ -34,6 +35,7 @@ import {
 } from "../hooks/useCourse";
 import { useFetchModules } from "../hooks/useModule";
 import { useFetchUsers } from "../hooks/useUsers";
+import { useAuth } from "../hooks/useAuth";
 import { isFormValid } from "../utils/formValidationUtils";
 import { SelectStyles, cn } from "../utils/styles";
 
@@ -117,9 +119,10 @@ function courseToFormData(
 }
 
 export default function CourseForm() {
+  const { user, loading: authLoading } = useAuth();
   const { data: courses, setData: setCourses } = useFetchCourses();
   const { data: modules } = useFetchModules();
-  const { data: users } = useFetchUsers();
+  const { data: users } = useFetchUsers(Boolean(user?.isAdmin));
 
   const postCourse = usePostCourse();
   const patchCourse = usePatchCourse();
@@ -128,6 +131,9 @@ export default function CourseForm() {
   const [modalOpen, setModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<CourseFormData>(blankCourseForm);
+  const [lookupEmail, setLookupEmail] = useState("");
+  const [lookedUpUsers, setLookedUpUsers] = useState<CourseUser[]>([]);
+  const [lookingUp, setLookingUp] = useState(false);
 
   const courseRows = courses as unknown as CourseListItem[];
   const setCourseRows = setCourses as unknown as Dispatch<SetStateAction<CourseListItem[]>>;
@@ -150,11 +156,33 @@ export default function CourseForm() {
   }, [modules]);
 
   const userOptions = useMemo<SelectedTag[]>(() => {
-    return users.map((user: any) => ({
-      value: user.uid,
-      label: user.username,
-    }));
-  }, [users]);
+    const availableUsers = user?.isAdmin
+      ? users
+      : [...(user ? [user] : []), ...courseRows.flatMap(course => [...course.instructors, ...course.roster]), ...lookedUpUsers];
+    return Array.from(new Map(availableUsers.map(person => [person.uid, {
+      value: person.uid,
+      label: person.username || person.email,
+    }])).values());
+  }, [users, user, courseRows, lookedUpUsers]);
+
+  const addInstructorByEmail = async () => {
+    setLookingUp(true);
+    try {
+      const { data } = await axios.get<CourseUser>("/api/users/instructor-lookup", {
+        params: { email: lookupEmail.trim() },
+      });
+      setLookedUpUsers(previous => [...previous.filter(person => person.uid !== data.uid), data]);
+      setFormData(previous => ({
+        ...previous,
+        instructors: Array.from(new Set([...previous.instructors, data.uid])),
+      }));
+      setLookupEmail("");
+    } catch {
+      toast.error("Could not find a user with that email.");
+    } finally {
+      setLookingUp(false);
+    }
+  };
 
   const handleInputChange = <K extends keyof CourseFormData>(
     name: K,
@@ -192,6 +220,10 @@ export default function CourseForm() {
   };
 
   const handleSubmit = async () => {
+    if (!user?.isAdmin && isEditing && formData.instructors.length === 0) {
+      toast.error("A course must have at least one instructor.");
+      return;
+    }
     try {
       const payload = {
         title: formData.title,
@@ -208,7 +240,7 @@ export default function CourseForm() {
         setCourseRows((prev) =>
           prev.map((course) =>
             course.id === formData.id ? (updatedCourse as CourseListItem) : course
-          )
+          ).filter(course => user?.isAdmin || course.instructors.some(instructor => instructor.uid === user?.uid))
         );
         toast.success("Course successfully updated!");
       } else {
@@ -250,7 +282,7 @@ export default function CourseForm() {
         columns={columns}
         data={courseRows}
         onEdit={handleEdit}
-        onDelete={handleDelete}
+        onDelete={user?.isAdmin ? handleDelete : undefined}
       />
 
       <ReusableModal
@@ -265,7 +297,7 @@ export default function CourseForm() {
           <>
             <button
               onClick={handleSubmit}
-              disabled={!isValid}
+              disabled={!isValid || authLoading}
               data-testid="submit-button"
               className={`px-4 py-2 rounded-md ${
                 isValid ? "bg-blue-500 text-white" : "bg-gray-500 text-gray-300 cursor-not-allowed"
@@ -357,6 +389,23 @@ export default function CourseForm() {
               value={userOptions.filter((option) => formData.instructors.includes(option.value))}
               onChange={(selectedOption) => handleSelectChange(selectedOption, "instructors")}
             />
+            {!user?.isAdmin && (
+              <div className="flex gap-2 mt-2">
+                <input
+                  type="email"
+                  aria-label="Instructor email"
+                  placeholder="Instructor email"
+                  value={lookupEmail}
+                  onChange={event => setLookupEmail(event.target.value)}
+                  className="flex-1 rounded-md bg-gray-700 text-white border-gray-600"
+                />
+                <button type="button" disabled={lookingUp || !lookupEmail.trim()} onClick={addInstructorByEmail}
+                  className="px-3 py-2 rounded-md bg-blue-500 text-white disabled:opacity-50">
+                  Add instructor
+                </button>
+              </div>
+            )}
+            {!isEditing && !user?.isAdmin && <p className="text-sm text-gray-300">You will be added as an instructor.</p>}
           </div>
 
           <div data-testid="roster-select">

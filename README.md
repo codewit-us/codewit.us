@@ -48,6 +48,16 @@ From the [`codewit` directory, you can run nx commands](codewit/)
 
 ## Admin Seeding
 
+### Teacher role migration
+
+Run `npm run migrate` from `codewit/` before deploying the Teacher-role
+application. The migration grants Teacher to existing course instructors.
+Backing up the database before deployment is recommended: rolling back the
+migration removes all explicit Teacher grants, and reapplying it restores only
+users who are then assigned as instructors. Removing a Teacher role also
+removes that user's instructor assignments; restoring those assignments
+requires a backup or manual reassignment.
+
 The `codewit.us/codewit/api/src/scripts/seed-admins.ts` file is used to seed the database with admin users. This can be done in two ways: manually using the `npm` command or with the provided `seed.sh` script, which not only handles environment variables but also provides options for both admin and data seeding.
 
 ### Method 1: Manual Seeding with `npm` Command
@@ -103,6 +113,43 @@ For more details on all available options, you can use the -h flag to display th
 ## Contributing
 
 See the [contributing guide](CONTRIBUTING.md).
+
+### Teacher-role tests
+
+These tests require a **disposable** PostgreSQL database named
+`codewit_issue181`. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`,
+`DB_NAME=codewit_issue181`, `NODE_ENV=dev`, and `TEACHER_ROLE_TEST_DB=yes`
+in your shell, then run `npm run migrate` from `codewit/`. Never point the
+test harness at a shared database.
+
+Run the API integration tests with:
+
+```sh
+npx jest --config api-e2e/jest.config.ts --runInBand api-e2e/src/api/teacher-roles.spec.ts
+```
+
+For browser tests, set a disposable `TEST_SESSION_SECRET` in the API terminal,
+then start the isolated test API and a frontend in separate terminals from
+`codewit/`:
+
+```sh
+TEST_API_PORT=46181 CODEEVAL_URL=http://127.0.0.1:46181 TS_NODE_PROJECT=tsconfig.base.json TS_NODE_COMPILER_OPTIONS='{"module":"commonjs","esModuleInterop":true}' node -r ts-node/register/transpile-only -r tsconfig-paths/register client-e2e/src/support/teacher-role-server.ts
+```
+
+```sh
+API_HOST=127.0.0.1 API_PORT=46181 CODEEVAL_HOST=127.0.0.1 CODEEVAL_PORT=46181 npx vite --config client/vite.config.ts --host 127.0.0.1 --port 43181 --strictPort
+```
+
+Then run:
+
+```sh
+cd client-e2e
+npx cypress run --config-file cypress.config.ts --config baseUrl=http://127.0.0.1:43181 --spec src/e2e/teacher-roles.cy.ts --browser electron
+```
+
+The test API binds only to localhost, uses test-only sessions and a stub
+evaluator, and cleans up its own fixtures when stopped. Stop both servers and
+dispose of the test database after testing.
 
 ## Software Overview
 

@@ -13,7 +13,7 @@ export default function DashboardGate({ children }: { children: JSX.Element }) {
   if (!user) return <LoginRequiredPrompt />;
   if (roleLoading) return <LoadingPage />;
 
-  const allowed = user.isAdmin || role === 'instructor';
+  const allowed = user.isAdmin || (user.isTeacher && role === 'instructor');
 
   return allowed ? children : (
     <Navigate
