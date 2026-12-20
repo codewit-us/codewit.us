@@ -13,6 +13,7 @@
     "seed-admins": "nx run api:seed-admins-builder && node dist/api/seed-admins.js",
     "seed-data": "nx run api:seed-db-builder && node dist/api/seed-db.js",
     "seed-admins-force": "nx run api:seed-admins-builder && node dist/api/seed-admins.js --force",
+    "test:client:unit": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--no-experimental-webstorage\" nx test client",
     "test:gui": "cd client-e2e && npx cypress open",
     "test": "cd client-e2e && npx cypress run"
   },

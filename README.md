@@ -4,8 +4,8 @@ Website for learning how to code from unique perspectives
 
 ## Getting Started
 
-This project uses _Nx_ to manage the monorepo and npm as the package manager. To use nx commands, install nx CLI globally:
-`npm i -g nx`
+Use the Node.js version in [`.node-version`](.node-version). From `codewit/`,
+run `npm ci` and use the workspace-pinned Nx CLI (for example, `npx nx show projects`).
 
 ### Environment Variables
 
@@ -32,11 +32,14 @@ DB_PORT=PORT_NUM
 
 ### Running The Application
 
-From the [`codewit` directory, you can run nx commands](codewit/)
+Run these commands from the [`codewit` directory](codewit/):
 
-- Running front end: `nx serve client`
+- Running front end: `npm run frontend-dev`
 
-- Running back end: `nx serve api`
+- Running back end: `npm run backend-dev`
+
+- Running client unit tests: `npm run test:client:unit`. This disables Node's
+  Web Storage only for the client tests so jsdom provides `localStorage`.
 
 - Running both frontend and backend using **docker-compose** with watching for file changes enabled: `docker-compose up -d && docker compose watch`.
 

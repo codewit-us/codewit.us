@@ -1,5 +1,5 @@
 # --- builder (keeps dev deps, has sequelize-cli available) ---
-FROM node:20-alpine AS builder
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 WORKDIR /codewit
 
 # Copy manifests first for caching
@@ -32,7 +32,7 @@ FROM builder AS migrator
 CMD ["sh", "-c", "npx sequelize-cli db:migrate --env ${SEQ_ENV:-production}"]
 
 # --- runner (production-only deps + built output) ---
-FROM node:20-alpine AS runner
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /codewit
 
 # Copy only what runtime needs
