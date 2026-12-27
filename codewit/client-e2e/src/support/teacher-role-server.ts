@@ -27,7 +27,8 @@ async function main() {
   const student = await makeUser('student');
   const admin = await makeUser('admin', true);
   const candidate = await makeUser('candidate');
-  const users = { teacher, otherTeacher, student, admin, candidate };
+  const roleCandidate = await makeUser('role-target');
+  const users = { teacher, otherTeacher, student, admin, candidate, roleCandidate };
   const [language] = await Language.findOrCreate({ where: { name: 'python' } });
   const owned = await Course.create({ id: `own-${suffix}`, title: `My course ${suffix}`, enrolling: false, auto_enroll: false });
   const privateCourse = await Course.create({ id: `private-${suffix}`, title: `Private course ${suffix}`, enrolling: false, auto_enroll: false });
@@ -59,6 +60,7 @@ async function main() {
   app.get('/__test/fixtures', (_req, res) => res.json({
     teacher: { uid: teacher.uid, email: teacher.email },
     candidate: { uid: candidate.uid, email: candidate.email },
+    roleCandidate: { uid: roleCandidate.uid, email: roleCandidate.email },
     owned: { id: owned.id, title: owned.title },
     privateCourse: { id: privateCourse.id },
     exercise: { uid: exercise.uid, title: exercise.title },

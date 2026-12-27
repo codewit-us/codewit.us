@@ -1,14 +1,99 @@
 // codewit/client/src/utils/UserManagement.tsx
-import React, { useState, useEffect } from 'react';
-import { MagnifyingGlassIcon, ShieldCheckIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
+import React, { useState, useEffect, useRef } from 'react';
+import { AcademicCapIcon, ChevronDownIcon, MagnifyingGlassIcon, ShieldCheckIcon, ShieldExclamationIcon } from '@heroicons/react/24/outline';
 import { User } from '@codewit/interfaces';
 import { useFetchUsers, useSearchUser, useSetAdmin, useSetTeacher } from '../hooks/useUsers';
+
+type Role = 'admin' | 'teacher';
+
+const RoleControl: React.FC<{
+  user: User;
+  role: Role;
+  onSelect: (role: Role) => void;
+  onAction: () => void;
+}> = ({ user, role, onSelect, onAction }) => {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const hasRole = (value: Role) => value === 'admin' ? user.isAdmin : user.isTeacher;
+  const label = (value: Role) => `${hasRole(value) ? 'Remove' : 'Make'} ${value === 'admin' ? 'Admin' : 'Teacher'}`;
+  const icon = (value: Role) => value === 'teacher'
+    ? <AcademicCapIcon className="h-5 w-5 mr-2" />
+    : hasRole(value) ? <ShieldExclamationIcon className="h-5 w-5 mr-2" /> : <ShieldCheckIcon className="h-5 w-5 mr-2" />;
+
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const closeOutside = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', closeOutside);
+    return () => document.removeEventListener('mousedown', closeOutside);
+  }, [open]);
+
+  const closeMenu = () => {
+    setOpen(false);
+    toggleRef.current?.focus();
+  };
+
+  const handleMenuKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu();
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+        : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus();
+    } else if (event.key === 'Tab') {
+      closeMenu();
+    }
+  };
+
+  const color = hasRole(role) ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600';
+  return (
+    <div className="relative inline-flex text-left" ref={containerRef}>
+      <button type="button" className={`inline-flex items-center w-40 px-3 py-1 rounded-l-md text-sm leading-5 text-white ${color}`} onClick={onAction}>
+        {icon(role)}{label(role)}
+      </button>
+      <button
+        type="button"
+        ref={toggleRef}
+        aria-label={`Choose role for ${user.email}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={`px-2 py-1 border-l border-white/30 rounded-r-md text-white ${color}`}
+        onClick={() => setOpen(value => !value)}
+      >
+        <ChevronDownIcon className="h-5 w-5" />
+      </button>
+      {open && (
+        <div ref={menuRef} role="menu" aria-label={`Role actions for ${user.email}`} onKeyDown={handleMenuKey} className="absolute right-0 top-full z-20 mt-1 w-48 rounded-md bg-gray-700 shadow-lg">
+          {(['teacher', 'admin'] as const).map(value => (
+            <button
+              key={value}
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center px-3 py-2 text-sm text-white hover:bg-gray-600 focus:bg-gray-600"
+              onClick={() => { onSelect(value); closeMenu(); }}
+            >
+              {icon(value)}{label(value)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface ModalProps {
   user: User;
   onClose: () => void;
   onSave: () => void;
-  role: 'admin' | 'teacher';
+  role: Role;
 }
 
 const Modal: React.FC<ModalProps> = ({ user, onClose, onSave, role }) => (
@@ -33,7 +118,8 @@ const UserManagement: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showModal, setShowModal] = useState<boolean>(false);
   const [page, setPage] = useState(0);
-  const [role, setRole] = useState<'admin' | 'teacher'>('admin');
+  const [role, setRole] = useState<Role>('admin');
+  const [selectedRoles, setSelectedRoles] = useState<Record<number, Role>>({});
 
 
   const searchUser = useSearchUser();
@@ -79,7 +165,7 @@ const UserManagement: React.FC = () => {
     }
   };
 
-  const toggleRole = (user: User, selectedRole: 'admin' | 'teacher') => {
+  const toggleRole = (user: User, selectedRole: Role) => {
     setCurrentUser(user);
     setRole(selectedRole);
     setShowModal(true);
@@ -166,7 +252,7 @@ const UserManagement: React.FC = () => {
               {filteredUsers
                 .slice(page * pageSize, (page + 1) * pageSize)
                 .map((user) => (
-                <tr key={user.email}>
+                <tr key={user.uid}>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">
                     {user.email}
                   </td>
@@ -174,19 +260,12 @@ const UserManagement: React.FC = () => {
                     {[user.isAdmin && 'Admin', user.isTeacher && 'Teacher'].filter(Boolean).join(', ') || 'User'}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <button
-                      className={`inline-flex items-center w-40 px-3 py-1 border-transparent rounded-md shadow-sm text-sm leading-4 font-medium text-white ${user.isAdmin ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'}`}
-                      onClick={() => toggleRole(user, 'admin')}
-                    >
-                      {user.isAdmin ? <ShieldExclamationIcon className="h-5 w-5 mr-2" /> : <ShieldCheckIcon className="h-5 w-5 mr-2" />}
-                      {user.isAdmin ? 'Remove Admin' : 'Make Admin'}
-                    </button>
-                    <button
-                      className={`inline-flex items-center w-40 px-3 py-1 ml-2 rounded-md text-sm text-white ${user.isTeacher ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'}`}
-                      onClick={() => toggleRole(user, 'teacher')}
-                    >
-                      {user.isTeacher ? 'Remove Teacher' : 'Make Teacher'}
-                    </button>
+                    <RoleControl
+                      user={user}
+                      role={selectedRoles[user.uid] ?? 'teacher'}
+                      onSelect={selectedRole => setSelectedRoles(previous => ({ ...previous, [user.uid]: selectedRole }))}
+                      onAction={() => toggleRole(user, selectedRoles[user.uid] ?? 'teacher')}
+                    />
                   </td>
                 </tr>
               ))}
